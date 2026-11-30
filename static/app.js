@@ -37,8 +37,15 @@ function clock(minutes) {
   return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
 }
 
+function intervalLabel(scope) {
+  const primary = clock(scope.start) + "–" + clock(scope.end);
+  if (scope.alternate_start == null) return primary + " IST";
+  const alternate = clock(scope.alternate_start) + "–" + clock(scope.alternate_start + 60);
+  return primary + " and " + alternate + " IST";
+}
+
 function windowLabel(scope) {
-  return `${scope.city} · ${clock(scope.start)}–${clock(scope.end)} IST`;
+  return scope.city + " · " + intervalLabel(scope);
 }
 
 function details(rows) {
@@ -58,8 +65,10 @@ function renderEvidence(data) {
     evidence.append(details([
       ["Resolved place", data.scope.city],
       ["Data source", data.forecast?.source || "Live warnings unavailable"],
-      ["Valid interval", windowLabel(data.scope).split(" · ").at(-1)],
-      ["Hourly samples", data.forecast?.samples ?? "–"],
+      ["Valid interval", intervalLabel(data.scope)],
+      data.forecast?.locations
+        ? ["Sample locations", data.forecast.locations.length]
+        : ["Hourly samples", data.forecast?.samples ?? "–"],
       ["Tool route", route === "openai" ? "LLM" : "Built-in parser"],
     ]));
     return;
@@ -86,8 +95,27 @@ function renderEvidence(data) {
   evidence.append(details(rows));
 }
 
+function forecastSummary(forecast) {
+  if (forecast.error) return forecast.error;
+  const low = forecast.temperature_min;
+  const high = forecast.temperature_max;
+  const temperature = low === high ? low + " °C" : low + "–" + high + " °C";
+  return temperature + " · up to " + forecast.rain_probability + "% rain probability";
+}
+
+function appendLocalForecast(block, forecast) {
+  if (forecast.alternate) {
+    for (const window of [forecast, forecast.alternate]) {
+      block.append(item("p", clock(window.start) + " IST · " + forecastSummary(window)));
+    }
+  } else {
+    block.append(item("p", forecastSummary(forecast)));
+  }
+}
+
 function renderAnswer(data, prompt) {
   if (data.message) {
+    evidence.replaceChildren(item("p", data.choices?.length ? "Choose a location to continue." : "No forecast returned for this request."));
     const block = bubble([data.message, data.route_note].filter(Boolean).join(" "));
     if (data.choices?.length) {
       const choices = item("div", "", "examples place-choices");
@@ -121,8 +149,16 @@ function renderAnswer(data, prompt) {
   }
   if (data.forecast) {
     const f = data.forecast;
-    const value = f.error || `${f.source} · ${f.date} · ${f.temperature_min}–${f.temperature_max} °C · up to ${f.rain_probability}% rain probability`;
-    block.append(item("p", value));
+    if (f.date) block.append(item("p", f.source + " · " + f.date));
+    if (f.locations) {
+      block.append(item("p", "Regional snapshot from the cities below. Weather can vary elsewhere in the state."));
+      for (const location of f.locations) {
+        block.append(item("h3", location.city));
+        appendLocalForecast(block, location.forecast);
+      }
+    } else {
+      appendLocalForecast(block, f);
+    }
     if (f.current) {
       const current = f.current;
       const readings = [
