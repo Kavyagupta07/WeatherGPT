@@ -240,6 +240,84 @@ class WebTest(unittest.TestCase):
             call = server.built_in(server.Request(message=question, mode="live"))
             self.assertEqual(call.city, expected)
 
+    def test_kolkata_with_typo_uses_known_location_without_geocoder(self):
+        def provider(url, params, timeout):
+            self.assertTrue(url.endswith("/forecast"))
+            self.assertEqual((params["latitude"], params["longitude"]), (22.57, 88.36))
+            day = params["start_date"]
+            return self.api_response(url, {"hourly": {
+                "time": [f"{day}T09:00", f"{day}T21:00"],
+                "temperature_2m": [23.0, 19.0],
+                "precipitation_probability": [10, 13],
+            }})
+        with patch.object(server.httpx, "get", provider):
+            out = self.client.post("/api/chat", json={"message": "Kolkata tomarrow", "mode": "live"}).json()
+        self.assertEqual(out["scope"]["city"], "Kolkata, West Bengal")
+        self.assertEqual(out["scope"]["day_offset"], 1)
+        self.assertEqual(out["forecast"]["temperature_max"], 23.0)
+
+    def test_state_short_form_and_ambiguous_hour_show_regional_snapshots(self):
+        def provider(url, params, timeout):
+            self.assertTrue(url.endswith("/forecast"))
+            day = params["start_date"]
+            return self.api_response(url, {"hourly": {
+                "time": [f"{day}T09:00", f"{day}T21:00"],
+                "temperature_2m": [20.0, 15.0],
+                "precipitation_probability": [5, 0],
+            }})
+        with patch.object(server.httpx, "get", provider):
+            up = self.client.post("/api/chat", json={"message": "kl ka wealter in up", "mode": "live"}).json()
+            rajasthan = self.client.post("/api/chat", json={
+                "message": "aaj 9 bje ka weather in Rajasthan", "mode": "live",
+            }).json()
+        self.assertEqual((up["scope"]["city"], up["scope"]["day_offset"]), ("Uttar Pradesh", 1))
+        self.assertEqual([loc["city"] for loc in up["forecast"]["locations"]], ["Lucknow", "Agra", "Varanasi"])
+        self.assertEqual((rajasthan["scope"]["start"], rajasthan["scope"]["alternate_start"]), (540, 1260))
+        self.assertEqual([loc["city"] for loc in rajasthan["forecast"]["locations"]], ["Jaipur", "Jodhpur", "Udaipur"])
+        for loc in rajasthan["forecast"]["locations"]:
+            f = loc["forecast"]
+            self.assertEqual((f["temperature_max"], f["alternate"]["temperature_max"]), (20.0, 15.0))
+
+    def test_explicit_pm_and_hindi_clock(self):
+        for query, expected in (
+            ("aaj 9 pm ka weather in Rajasthan", 1260),
+            ("Rajasthan में आज रात 9 बजे मौसम", 1260),
+            ("Kochi weather at 14:30", 840),
+            ("Rajasthan today at 9 bje", 540),
+        ):
+            call = server.built_in(server.Request(message=query, mode="live"))
+            self.assertEqual(call.start, expected, query)
+            self.assertNotIn("bje", call.city)
+
+    def test_geocoder_retries_and_ignores_bad_rows(self):
+        valid = {**self.place_row(71, "Dharamshala", "Himachal Pradesh"), "admin2": None}
+        with patch.object(server.httpx, "get", side_effect=[
+            httpx.ConnectTimeout("test timeout"),
+            self.api_response("https://example.test/search", {"results": [
+                self.place_row(72, "Dharamshala", "Punjab", "PK"),
+                {**valid, "latitude": None, "id": 73},
+                valid,
+            ]}),
+        ]) as mocked:
+            result = server.search_india("Dharamshala")
+        self.assertEqual(mocked.call_count, 2)
+        self.assertEqual([place.label for place in result], ["Dharamshala, Himachal Pradesh"])
+
+    def test_known_city_falls_back_when_location_service_times_out(self):
+        def provider(url, params, timeout):
+            if url.endswith("/search"):
+                raise httpx.ReadTimeout("test timeout")
+            day = params["start_date"]
+            return self.api_response(url, {"hourly": {
+                "time": [f"{day}T12:00"],
+                "temperature_2m": [21],
+                "precipitation_probability": [10],
+            }})
+        with patch.object(server.httpx, "get", provider):
+            out = self.client.post("/api/chat", json={"message": "Pune tomorrow", "mode": "live"}).json()
+        self.assertEqual(out["scope"]["city"], "Pune, Maharashtra")
+        self.assertEqual(out["forecast"]["temperature_max"], 21)
+
 
 if __name__ == "__main__":
     unittest.main()
