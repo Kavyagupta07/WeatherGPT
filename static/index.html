@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101d2d">
+  <title>WeatherGPT</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="/">Weather<span>GPT</span></a>
+      <p id="assistant" class="chip" aria-live="polite">Connecting</p>
+    </div>
+  </header>
+  <main>
+    <header class="intro">
+      <h1>Weather briefing</h1>
+      <p>Look up a forecast for a place in India or explore how warning verification works.</p>
+    </header>
+    <div class="layout">
+      <section class="panel chat" aria-labelledby="chat-heading">
+        <div class="panel-head">
+          <h2 id="chat-heading">Conversation</h2>
+          <label class="mode">Data source
+            <select id="mode">
+              <option value="live">Live forecast</option>
+              <option value="replay">Simulated replay</option>
+            </select>
+          </label>
+        </div>
+        <p id="mode-note" class="mode-note">Forecasts from Open-Meteo. Official live warnings are unavailable.</p>
+        <div id="messages" class="messages" role="log" aria-live="polite">
+          <div id="intro-message" class="message bot">Enter a place in India or ask a question like “Will it rain in Kochi tomorrow?”</div>
+        </div>
+        <div id="live-examples" class="examples">
+          <button type="button" data-prompt="New Delhi">New Delhi</button>
+          <button type="button" data-prompt="Mumbai tomorrow">Mumbai tomorrow</button>
+          <button type="button" data-prompt="Weather in Gangtok">Gangtok</button>
+        </div>
+        <div id="replay-examples" class="examples" hidden>
+          <button type="button" data-prompt="Weather and alerts for Mirzapur from 08:00 to 10:00">Mirzapur</button>
+          <button type="button" data-prompt="What about Varanasi from 08:00 to 10:00?">Varanasi</button>
+          <button type="button" data-prompt="Any warnings now?">Any warnings now?</button>
+        </div>
+        <form id="chat-form">
+          <label class="sr-only" for="question">Weather question</label>
+          <input id="question" type="text" maxlength="500" placeholder="Type a place or a weather question" required autocomplete="off">
+          <button id="send" class="primary" type="submit">Send</button>
+        </form>
+      </section>
+      <aside class="stack" aria-label="Weather data and verification details">
+        <section id="replay-controls" class="panel controls" hidden>
+          <h2>Replay controls</h2>
+          <p>Change the feed state, then repeat the last question.</p>
+          <label for="scenario">Feed scenario</label>
+          <select id="scenario" disabled></select>
+          <div class="feed-meta">
+            <div><span>Cutoff</span><strong id="cutoff">–</strong></div>
+            <div><span>Missing payloads</span><strong id="missing">–</strong></div>
+          </div>
+        </section>
+        <section class="panel evidence">
+          <h2 id="evidence-title">Forecast details</h2>
+          <div id="evidence" aria-live="polite"><p>Ask for a forecast to see the resolved location and data source.</p></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
